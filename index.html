@@ -903,13 +903,35 @@
             </ul>
           </details>
         </div>
+
+        <!-- NutriBalance Direct App Link Card -->
+        <div class="p-4 rounded-2xl border space-y-3 skin-card"
+             style="background-color: var(--md-sys-color-surface-container-low); border-color: var(--md-sys-color-outline-variant);">
+          <div class="flex items-start gap-3">
+            <span class="material-symbols-rounded text-[24px] mt-0.5" style="color: var(--md-sys-color-secondary);">nutrition</span>
+            <div>
+              <h4 class="font-bold text-sm">Collegamento Diretto con NutriBalance</h4>
+              <p class="text-xs leading-relaxed mt-0.5" style="color: var(--md-sys-color-on-surface-variant);">
+                Inserisci l'indirizzo della tua app NutriBalance (es. <code>https://tuonome.github.io/nutribalance/</code>) per aprirla automaticamente e registrare il pasto con un tocco.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="nutribalance-url-input" type="url"
+                   placeholder="https://tuonome.github.io/nutribalance/"
+                   class="flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs font-mono focus:outline-none"
+                   style="background-color: var(--md-sys-color-surface-container-high); border-color: var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface);" />
+            <button type="button" onclick="saveNutriBalanceUrl()"
+                    class="m3-btn-primary px-3.5 py-2 text-xs font-bold shrink-0">
+              Salva
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- ====================================================================== -->
-  <!-- MODAL 5: CUSTOM SKIN ENGINE (LOAD / PASTE JSON SKIN FROM CHAT)         -->
-  <!-- ====================================================================== -->
+  <!-- MODAL 5: CUSTOM JSON SKIN EDITOR -->
   <div id="modal-skin" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border shadow-2xl p-5 sm:p-6 space-y-4 animate-modal"
          style="background-color: var(--md-sys-color-surface-container-lowest); border-color: var(--md-sys-color-outline-variant);">
@@ -920,8 +942,8 @@
             <span class="material-symbols-rounded">brush</span>
           </div>
           <div>
-            <h3 class="text-lg font-extrabold">Veste Grafica Personalizzata</h3>
-            <p class="text-xs" style="color: var(--md-sys-color-on-surface-variant);">Carica o incolla una skin JSON creata in chat</p>
+            <h3 class="text-lg font-extrabold">Skin Personalizzata</h3>
+            <p class="text-xs" style="color: var(--md-sys-color-on-surface-variant);">Incolla o carica un tema JSON completo</p>
           </div>
         </div>
         <button type="button" onclick="closeModal('modal-skin')"
@@ -931,41 +953,28 @@
         </button>
       </div>
 
-      <div id="active-skin-banner" class="hidden p-3 rounded-2xl border flex items-center justify-between gap-2"
-           style="background-color: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); border-color: transparent;">
-        <div class="text-xs font-bold">
-          Skin attiva: <span id="active-skin-name">Personalizzata</span>
-        </div>
-        <button type="button" onclick="removeCustomSkin()"
-                class="px-3 py-1 rounded-full text-[11px] font-bold bg-black/15 hover:bg-black/25">
-          Ripristina tema standard
-        </button>
+      <div id="active-skin-banner" class="hidden p-3 rounded-2xl flex items-center justify-between gap-2 text-xs font-bold"
+           style="background-color: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container);">
+        <span>Attiva: <strong id="active-skin-name">Personalizzata</strong></span>
+        <button type="button" onclick="removeCustomSkin(true)" class="underline">Ripristina standard</button>
       </div>
 
-      <div class="space-y-3">
-        <label class="m3-btn-tonal w-full py-2.5 px-4 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer">
-          <span class="material-symbols-rounded text-[18px]">upload_file</span>
-          Carica file Skin (.json)
+      <textarea id="skin-json-textarea" rows="8"
+                placeholder='Incolla qui il codice JSON della skin (es. {"name": "...", "colors": {...}})'
+                class="w-full p-3 rounded-2xl border text-xs font-mono focus:outline-none"
+                style="background-color: var(--md-sys-color-surface-container-low); border-color: var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface);"></textarea>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <label class="m3-btn-tonal px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+          <span class="material-symbols-rounded text-[17px]">upload_file</span>
+          Carica .json
           <input type="file" accept=".json,application/json" onchange="handleSkinFileUpload(event)" class="hidden" />
         </label>
-
-        <div>
-          <label class="block text-xs font-bold mb-1.5" style="color: var(--md-sys-color-on-surface-variant);">
-            Oppure incolla qui il codice JSON della veste grafica:
-          </label>
-          <textarea id="skin-json-textarea" rows="6"
-                    placeholder='{"name": "Trattoria Toscana", "colors": {"--md-sys-color-primary": "#8B2635", ...}}'
-                    class="w-full p-3 rounded-2xl border text-xs font-mono focus:outline-none"
-                    style="background-color: var(--md-sys-color-surface-container-low); border-color: var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface);"></textarea>
-        </div>
-
-        <div class="flex items-center justify-end gap-2">
-          <button type="button" onclick="applyCustomSkinFromTextarea()"
-                  class="m3-btn-primary px-5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5">
-            <span class="material-symbols-rounded text-[18px]">check_circle</span>
-            Applica Skin
-          </button>
-        </div>
+        <button type="button" onclick="applyCustomSkinFromTextarea()"
+                class="m3-btn-primary px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5">
+          <span class="material-symbols-rounded text-[17px]">check</span>
+          Applica Skin
+        </button>
       </div>
     </div>
   </div>
@@ -997,6 +1006,7 @@
     const CUSTOM_SKIN_KEY = 'ricettario_2_0_custom_skin_v1';
     const GEMINI_API_KEY_STORAGE = 'ricettario_2_0_gemini_api_key_v1';
     const GROQ_API_KEY_STORAGE = 'ricettario_2_0_groq_api_key_v1';
+    const NUTRIBALANCE_URL_STORAGE = 'ricettario_2_0_nutribalance_url_v1';
 
     const CATEGORIES = [
       { id: 'all', label: 'Tutte', icon: 'apps' },
@@ -1735,15 +1745,29 @@
     function syncGeminiApiKeyUI() {
       const gemInput = document.getElementById('gemini-api-key-input');
       const groqInput = document.getElementById('groq-api-key-input');
+      const nbInput = document.getElementById('nutribalance-url-input');
       const badge = document.getElementById('gemini-key-badge');
       const gKey = getPersonalGeminiKey();
       const qKey = getPersonalGroqKey();
+      const nbUrl = (localStorage.getItem(NUTRIBALANCE_URL_STORAGE) || '').trim();
 
       if (gemInput && gKey) gemInput.value = gKey;
       if (groqInput && qKey) groqInput.value = qKey;
+      if (nbInput && nbUrl) nbInput.value = nbUrl;
       if (badge) {
         badge.classList.toggle('hidden', !gKey && !qKey);
       }
+    }
+
+    function saveNutriBalanceUrl() {
+      const val = (document.getElementById('nutribalance-url-input')?.value || '').trim();
+      if (!val) {
+        localStorage.removeItem(NUTRIBALANCE_URL_STORAGE);
+        showToast('Indirizzo NutriBalance rimosso', 'info');
+        return;
+      }
+      localStorage.setItem(NUTRIBALANCE_URL_STORAGE, val);
+      showToast('Collegamento a NutriBalance salvato!', 'check_circle');
     }
 
     function savePersonalGeminiKey() {
@@ -3721,12 +3745,28 @@ Regole culinarie:
       try {
         const params = new URLSearchParams(window.location.search);
 
-        // 1. Direct import from NutriBalance URL payload (?nutribalance_import=... or ?import_recipe=...)
-        const nbRawParam = params.get('nutribalance_import') || params.get('import_recipe') || params.get('recipe');
-        if (nbRawParam) {
-          const cleanUrl = window.location.origin + window.location.pathname;
-          window.history.replaceState({}, document.title, cleanUrl);
-          if (tryImportFromNutriBalancePayload(nbRawParam)) return;
+        // 1. Direct import from NutriBalance URL payload (any common query parameter name)
+        const nbParamKeys = ['nutribalance_import', 'import_recipe', 'recipe', 'meal', 'data', 'payload', 'text', 'title'];
+        for (const k of nbParamKeys) {
+          const val = params.get(k);
+          if (val && tryImportFromNutriBalancePayload(val)) {
+            const cleanUrl = window.location.origin + window.location.pathname;
+            window.history.replaceState({}, document.title, cleanUrl);
+            return;
+          }
+        }
+
+        // Also check URL hash (#nutribalance_import=... or #recipe=...)
+        if (window.location.hash && window.location.hash.length > 2) {
+          const hashParams = new URLSearchParams(window.location.hash.slice(1));
+          for (const k of nbParamKeys) {
+            const val = hashParams.get(k);
+            if (val && tryImportFromNutriBalancePayload(val)) {
+              const cleanUrl = window.location.origin + window.location.pathname;
+              window.history.replaceState({}, document.title, cleanUrl);
+              return;
+            }
+          }
         }
 
         if (params.get('shared') !== '1' || !('caches' in window)) return;
@@ -3789,41 +3829,85 @@ Regole culinarie:
         let candidate = String(rawInput || '').trim();
         if (!candidate) return false;
 
-        // Extract JSON block if wrapped inside a descriptive share message
-        const firstBrace = candidate.indexOf('{');
-        const lastBrace = candidate.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace > firstBrace) {
-          candidate = candidate.slice(firstBrace, lastBrace + 1);
+        // Decode URI component if encoded
+        if (/^%7B|^\s*%22/i.test(candidate)) {
+          try { candidate = decodeURIComponent(candidate); } catch (e) {}
         }
 
-        const data = JSON.parse(candidate);
+        // Extract JSON block if wrapped inside a descriptive share message or URL
+        const firstBrace = candidate.indexOf('{');
+        const lastBrace = candidate.lastIndexOf('}');
+        let data = null;
+
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          try {
+            data = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+          } catch (e) {}
+        }
+
+        // Fallback: if NutriBalance shared a URL containing query params
+        if (!data && /^https?:\/\//i.test(candidate)) {
+          try {
+            const u = new URL(candidate);
+            const inner = u.searchParams.get('nutribalance_import') || u.searchParams.get('recipe') || u.searchParams.get('data');
+            if (inner) return tryImportFromNutriBalancePayload(inner);
+          } catch (e) {}
+        }
+
         if (!data || typeof data !== 'object') return false;
-        const looksLikeRecipe = data.source === 'NutriBalance' || data.app === 'NutriBalance' ||
-                                (data.title && (Array.isArray(data.ingredients) || Array.isArray(data.steps)));
+
+        const titleVal = data.title || data.name || data.titolo || data.nome || data.mealName || data.piatto;
+        const rawIngredients = data.ingredients || data.ingredienti || data.items || data.alimenti || [];
+        const rawSteps = data.steps || data.procedimento || data.preparazione || data.instructions || [];
+
+        const looksLikeRecipe =
+          /nutribalance/i.test(String(data.source || data.app || '')) ||
+          Boolean(titleVal && (Array.isArray(rawIngredients) || Array.isArray(rawSteps) || data.calories || data.kcal));
+
         if (!looksLikeRecipe) return false;
 
         openAddModal('manual');
-        addState.title = String(data.title || data.name || 'Ricetta da NutriBalance').trim();
-        addState.description = String(data.description || '').trim();
-        addState.category = CATEGORIES.some(c => c.id === data.category && c.id !== 'all') ? data.category : 'Primi';
-        addState.totalTime = Number(data.totalTime || data.prepTime) || 30;
-        addState.servings = Number(data.servings) || 1;
-        addState.difficulty = DIFFICULTIES.includes(data.difficulty) ? data.difficulty : 'Basso';
+        addState.title = String(titleVal || 'Ricetta da NutriBalance').trim();
+        addState.description = String(data.description || data.descrizione || '').trim();
+        const catCandidate = data.category || data.categoria || 'Primi';
+        addState.category = CATEGORIES.some(c => c.id === catCandidate && c.id !== 'all') ? catCandidate : 'Primi';
+        addState.totalTime = Number(data.totalTime || data.prepTime || data.tempo) || 30;
+        addState.servings = Number(data.servings || data.porzioni) || 1;
+        addState.difficulty = DIFFICULTIES.includes(data.difficulty || data.difficolta) ? (data.difficulty || data.difficolta) : 'Basso';
         addState.origin = 'personale';
-        addState.ingredients = Array.isArray(data.ingredients) && data.ingredients.length
-          ? data.ingredients.map(i => typeof i === 'string' ? i : `${i.grams || i.amount || ''} ${i.unit || 'g'} ${i.name || ''}`.trim())
-          : [''];
-        addState.steps = Array.isArray(data.steps) && data.steps.length
-          ? data.steps.map(String)
-          : ['Preparare e assemblare gli ingredienti come indicato da NutriBalance.'];
 
-        const macroNote = (data.calories || data.kcal)
-          ? `Valori NutriBalance per porzione: ${Math.round(data.calories || data.kcal)} kcal (P: ${Math.round(data.protein || data.proteins || 0)}g, C: ${Math.round(data.carbs || 0)}g, G: ${Math.round(data.fat || data.fats || 0)}g)`
+        if (Array.isArray(rawIngredients) && rawIngredients.length > 0) {
+          addState.ingredients = rawIngredients.map(i => {
+            if (typeof i === 'string') return i;
+            const qty = i.grams || i.amount || i.quantita || i.peso || '';
+            const unit = i.unit || i.unita || (qty ? 'g' : '');
+            const label = i.name || i.nome || i.food || '';
+            return `${qty} ${unit} ${label}`.replace(/\s+/g, ' ').trim();
+          }).filter(Boolean);
+        } else {
+          addState.ingredients = [''];
+        }
+
+        if (Array.isArray(rawSteps) && rawSteps.length > 0) {
+          addState.steps = rawSteps.map(s => typeof s === 'string' ? s : (s.text || s.descrizione || '')).filter(Boolean);
+        } else if (typeof rawSteps === 'string' && rawSteps.trim()) {
+          addState.steps = rawSteps.split(/\n+/).map(s => s.trim()).filter(Boolean);
+        } else {
+          addState.steps = ['Preparare e assemblare gli ingredienti come indicato da NutriBalance.'];
+        }
+
+        const kcal = data.calories || data.kcal || data.calorie;
+        const prot = data.protein || data.proteins || data.proteine || 0;
+        const carb = data.carbs || data.carboidrati || 0;
+        const fats = data.fat || data.fats || data.grassi || 0;
+
+        const macroNote = kcal
+          ? `Valori NutriBalance per porzione: ${Math.round(kcal)} kcal (P: ${Math.round(prot)}g, C: ${Math.round(carb)}g, G: ${Math.round(fats)}g)`
           : '';
-        addState.notes = [data.notes, macroNote].filter(Boolean).join('\n');
+        addState.notes = [data.notes || data.note, macroNote].filter(Boolean).join('\n');
         addState.step = 1;
         renderAddModal();
-        showToast('Ricetta ricevuta da NutriBalance!', 'nutrition');
+        showToast('Ricetta ricevuta da NutriBalance! Verifica e salva.', 'nutrition');
         return true;
       } catch (e) {
         return false;
@@ -3987,14 +4071,31 @@ Rispondi SOLO con un oggetto JSON valido con questa struttura esatta:
       };
 
       const jsonStr = JSON.stringify(nutriPayload);
+      copyTextFallback(jsonStr);
+
+      // Check if user configured direct NutriBalance URL (or infer sibling GitHub Pages URL)
+      let targetNbUrl = (localStorage.getItem(NUTRIBALANCE_URL_STORAGE) || '').trim();
+      if (!targetNbUrl && /ricettario/i.test(window.location.href)) {
+        targetNbUrl = window.location.origin + window.location.pathname.replace(/ricettario[^/]*/i, 'nutribalance');
+      }
+
+      if (targetNbUrl) {
+        try {
+          const dest = new URL(targetNbUrl, window.location.origin);
+          dest.searchParams.set('ricettario_meal', jsonStr);
+          dest.searchParams.set('import_meal', jsonStr);
+          showToast(`Apertura automatica di NutriBalance (${nutriPayload.calories} kcal)...`, 'nutrition');
+          window.open(dest.toString(), '_blank', 'noopener');
+          return;
+        } catch (e) {}
+      }
+
       const readableSummary = [
         `🍽️ Pasto da Ricettario 2.0: ${r.title}`,
         `🔥 ${nutriPayload.calories} kcal | 💪 Proteine: ${nutriPayload.protein}g | 🌾 Carboidrati: ${nutriPayload.carbs}g | 🥑 Grassi: ${nutriPayload.fat}g (1 porzione su ${activeServings})`,
         ``,
         `NUTRIBALANCE_DATA:${jsonStr}`
       ].join('\n');
-
-      copyTextFallback(jsonStr);
 
       if (navigator.share) {
         try {
@@ -4009,7 +4110,7 @@ Rispondi SOLO con un oggetto JSON valido con questa struttura esatta:
         }
       }
 
-      showToast(`Dati NutriBalance copiati (${nutriPayload.calories} kcal)! Incolla in NutriBalance`, 'content_copy');
+      showToast(`Dati NutriBalance copiati (${nutriPayload.calories} kcal)! Configura l'URL di NutriBalance nelle impostazioni`, 'content_copy');
     }
 
     // ========================================================================
