@@ -2060,11 +2060,11 @@
                   <span class="material-symbols-rounded text-[16px]">tips_and_updates</span>
                   Segreti & Note
                 </p>
-                <p class="text-xs sm:text-sm leading-relaxed">${escapeHtml(r.notes)}</p>
+                <p class="text-sm leading-relaxed">${escapeHtml(r.notes)}</p>
               </div>
             ` : ''}
 
-            <!-- Footer Actions: PDF Export, Share PDF, Edit, Delete -->
+            <!-- Footer Actions: PDF Export, NutriBalance Export, Share PDF, Edit, Delete -->
             <div class="pt-4 border-t flex flex-wrap items-center justify-between gap-2"
                  style="border-color: var(--md-sys-color-outline-variant);">
               <div class="flex flex-wrap items-center gap-2">
@@ -2072,6 +2072,12 @@
                         class="m3-btn-primary px-4 py-2.5 text-xs font-bold inline-flex items-center gap-1.5">
                   <span class="material-symbols-rounded text-[18px]">picture_as_pdf</span>
                   Esporta PDF
+                </button>
+                <button type="button" onclick="exportRecipeToNutriBalance('${r.id}')"
+                        class="m3-btn-tonal px-3.5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5"
+                        title="Calcola i nutrienti e invia il pasto a NutriBalance">
+                  <span class="material-symbols-rounded text-[18px]">nutrition</span>
+                  Invia a NutriBalance
                 </button>
                 <button type="button" onclick="exportRecipeToPDF('${r.id}', true)"
                         class="m3-btn-tonal px-3.5 py-2.5 text-xs font-bold inline-flex items-center gap-1.5"
@@ -3714,6 +3720,15 @@ Regole culinarie:
     async function handleIncomingWebShareTarget() {
       try {
         const params = new URLSearchParams(window.location.search);
+
+        // 1. Direct import from NutriBalance URL payload (?nutribalance_import=... or ?import_recipe=...)
+        const nbRawParam = params.get('nutribalance_import') || params.get('import_recipe') || params.get('recipe');
+        if (nbRawParam) {
+          const cleanUrl = window.location.origin + window.location.pathname;
+          window.history.replaceState({}, document.title, cleanUrl);
+          if (tryImportFromNutriBalancePayload(nbRawParam)) return;
+        }
+
         if (params.get('shared') !== '1' || !('caches' in window)) return;
 
         // Clean URL parameter immediately so reloads do not re-trigger
@@ -3757,12 +3772,244 @@ Regole culinarie:
 
         const sharedText = [meta.title, meta.text, meta.url].filter(Boolean).join('\n').trim();
         if (sharedText) {
+          if (tryImportFromNutriBalancePayload(sharedText)) return;
           openAddModal('pdf');
           const ta = document.getElementById('pasted-recipe-text');
           if (ta) ta.value = sharedText;
           await handlePastedRecipeImport();
         }
       } catch (e) {}
+    }
+
+    // ========================================================================
+    // NUTRIBALANCE BIDIRECTIONAL INTEGRATION (IMPORT & EXPORT MEAL NUTRIENTS)
+    // ========================================================================
+    function tryImportFromNutriBalancePayload(rawInput) {
+      try {
+        let candidate = String(rawInput || '').trim();
+        if (!candidate) return false;
+
+        // Extract JSON block if wrapped inside a descriptive share message
+        const firstBrace = candidate.indexOf('{');
+        const lastBrace = candidate.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          candidate = candidate.slice(firstBrace, lastBrace + 1);
+        }
+
+        const data = JSON.parse(candidate);
+        if (!data || typeof data !== 'object') return false;
+        const looksLikeRecipe = data.source === 'NutriBalance' || data.app === 'NutriBalance' ||
+                                (data.title && (Array.isArray(data.ingredients) || Array.isArray(data.steps)));
+        if (!looksLikeRecipe) return false;
+
+        openAddModal('manual');
+        addState.title = String(data.title || data.name || 'Ricetta da NutriBalance').trim();
+        addState.description = String(data.description || '').trim();
+        addState.category = CATEGORIES.some(c => c.id === data.category && c.id !== 'all') ? data.category : 'Primi';
+        addState.totalTime = Number(data.totalTime || data.prepTime) || 30;
+        addState.servings = Number(data.servings) || 1;
+        addState.difficulty = DIFFICULTIES.includes(data.difficulty) ? data.difficulty : 'Basso';
+        addState.origin = 'personale';
+        addState.ingredients = Array.isArray(data.ingredients) && data.ingredients.length
+          ? data.ingredients.map(i => typeof i === 'string' ? i : `${i.grams || i.amount || ''} ${i.unit || 'g'} ${i.name || ''}`.trim())
+          : [''];
+        addState.steps = Array.isArray(data.steps) && data.steps.length
+          ? data.steps.map(String)
+          : ['Preparare e assemblare gli ingredienti come indicato da NutriBalance.'];
+
+        const macroNote = (data.calories || data.kcal)
+          ? `Valori NutriBalance per porzione: ${Math.round(data.calories || data.kcal)} kcal (P: ${Math.round(data.protein || data.proteins || 0)}g, C: ${Math.round(data.carbs || 0)}g, G: ${Math.round(data.fat || data.fats || 0)}g)`
+          : '';
+        addState.notes = [data.notes, macroNote].filter(Boolean).join('\n');
+        addState.step = 1;
+        renderAddModal();
+        showToast('Ricetta ricevuta da NutriBalance!', 'nutrition');
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function estimateNutrientsOffline(ingredientsList, servingsCount) {
+      let totalKcal = 0, totalP = 0, totalC = 0, totalF = 0;
+      const rules = [
+        { rx: /pasta|spaghett|rigaton|penne|tagliatell|fusill|risotto|riso|farro|orzo|cous\s*cous/i, kcal: 355, p: 12, c: 72, f: 1.5, defaultG: 80 },
+        { rx: /farina|pane|focaccia|pizza|impasto|pangrattato|savoiard|biscott/i, kcal: 345, p: 10, c: 70, f: 2.5, defaultG: 80 },
+        { rx: /olio/i, kcal: 884, p: 0, c: 0, f: 100, defaultG: 10 },
+        { rx: /burro/i, kcal: 717, p: 0.8, c: 0.1, f: 81, defaultG: 15 },
+        { rx: /mascarpone/i, kcal: 429, p: 4.8, c: 3.5, f: 44, defaultG: 60 },
+        { rx: /parmigian|grana|pecorin|formaggi|mozzarell|ricotta|scamorz/i, kcal: 330, p: 24, c: 1.5, f: 25, defaultG: 40 },
+        { rx: /manzo|vitello|macinato|carne|pollo|tacchino|maiale|salsiccia|prosciutt|pancetta|guanciale/i, kcal: 215, p: 22, c: 0.5, f: 13, defaultG: 120 },
+        { rx: /salmone|tonno|pesce|merluzzo|orata|branzino|gamber|calamar/i, kcal: 145, p: 21, c: 0, f: 6, defaultG: 140 },
+        { rx: /uov[ao]/i, kcal: 143, p: 12.6, c: 0.7, f: 9.5, defaultG: 55 },
+        { rx: /zucchero|miele|cioccolat|cacao|marmellat/i, kcal: 390, p: 2, c: 88, f: 4, defaultG: 25 },
+        { rx: /latte|panna|yogurt/i, kcal: 75, p: 3.4, c: 4.8, f: 4.2, defaultG: 100 },
+        { rx: /patat[ae]/i, kcal: 77, p: 2, c: 17, f: 0.1, defaultG: 150 },
+        { rx: /pomodor|passata|carot|cipoll|sedano|zucchin|melanzan|peperon|spinac|insalat|verdur/i, kcal: 28, p: 1.3, c: 5.5, f: 0.2, defaultG: 100 }
+      ];
+
+      (ingredientsList || []).forEach(line => {
+        const rule = rules.find(r => r.rx.test(line));
+        if (!rule) return;
+        let grams = rule.defaultG * Math.max(1, servingsCount);
+        const matchG = line.match(/(\d+(?:[.,]\d+)?)\s*(g|gr|ml)\b/i);
+        const matchKg = line.match(/(\d+(?:[.,]\d+)?)\s*(kg|l|lt)\b/i);
+        const matchUnit = line.match(/^\s*(\d+(?:[.,]\d+)?)\s+(?:uov|cucchiai)/i);
+        if (matchG) {
+          grams = parseFloat(matchG[1].replace(',', '.'));
+        } else if (matchKg) {
+          grams = parseFloat(matchKg[1].replace(',', '.')) * 1000;
+        } else if (matchUnit) {
+          const count = parseFloat(matchUnit[1].replace(',', '.'));
+          grams = /cucchiai/i.test(line) ? count * 12 : count * rule.defaultG;
+        }
+        const factor = grams / 100;
+        totalKcal += rule.kcal * factor;
+        totalP += rule.p * factor;
+        totalC += rule.c * factor;
+        totalF += rule.f * factor;
+      });
+
+      const div = Math.max(1, servingsCount);
+      return {
+        calories: Math.max(40, Math.round(totalKcal / div)),
+        protein: Math.round((totalP / div) * 10) / 10,
+        carbs: Math.round((totalC / div) * 10) / 10,
+        fat: Math.round((totalF / div) * 10) / 10,
+        fiber: 2.5
+      };
+    }
+
+    async function computeRecipeNutrientsWithAI(recipe, scaledIngredients, servingsCount) {
+      const prompt = `Sei un nutrizionista clinico italiano. Calcola i valori nutrizionali MEDI PER SINGOLA PORZIONE (totale ricetta diviso ${servingsCount} porzioni) per questa ricetta:
+Titolo: ${recipe.title}
+Porzioni totali: ${servingsCount}
+Ingredienti totali:
+${scaledIngredients.join('\n')}
+
+Rispondi SOLO con un oggetto JSON valido con questa struttura esatta:
+{"calories": 450, "protein": 22.5, "carbs": 54.0, "fat": 14.2, "fiber": 4.0, "portionWeightGrams": 350}`;
+
+      const gemKey = getPersonalGeminiKey();
+      if (gemKey) {
+        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+          try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(gemKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+              })
+            });
+            if (resp.ok) {
+              const res = await resp.json();
+              const parsed = extractCleanJsonFromAIResponse(res?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+              if (parsed && Number(parsed.calories) > 0) return parsed;
+            }
+          } catch (e) {}
+        }
+      }
+
+      const groqKey = getPersonalGroqKey();
+      if (groqKey) {
+        const { models } = await fetchAvailableGroqTextModels(groqKey, false);
+        for (const model of models.slice(0, 3)) {
+          try {
+            const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${groqKey}` },
+              body: JSON.stringify({
+                model,
+                messages: [{ role: 'user', content: prompt }],
+                temperature: 0.1
+              })
+            });
+            if (resp.ok) {
+              const res = await resp.json();
+              const parsed = extractCleanJsonFromAIResponse(res?.choices?.[0]?.message?.content || '');
+              if (parsed && Number(parsed.calories) > 0) return parsed;
+            }
+          } catch (e) {}
+        }
+      }
+
+      return null;
+    }
+
+    async function exportRecipeToNutriBalance(id) {
+      const r = recipes.find(item => item.id === id);
+      if (!r) return;
+
+      const baseServings = Math.max(1, Number(r.servings) || 4);
+      const activeServings = document.getElementById('modal-detail')?.classList.contains('hidden')
+        ? baseServings
+        : (currentDetailServings || baseServings);
+      const scaledIngredients = getScaledIngredients(r, activeServings);
+
+      showToast('Calcolo nutrienti per NutriBalance in corso...', 'nutrition');
+
+      const aiMacros = await computeRecipeNutrientsWithAI(r, scaledIngredients, activeServings);
+      const macros = aiMacros || estimateNutrientsOffline(scaledIngredients, activeServings);
+
+      const categoryToMealType = {
+        'Antipasti': 'Pranzo',
+        'Primi': 'Pranzo',
+        'Secondi': 'Cena',
+        'Sides': 'Cena',
+        'Dolci': 'Spuntino',
+        'Biscotti': 'Colazione',
+        'Lievitati': 'Colazione'
+      };
+
+      const nutriPayload = {
+        source: 'Ricettario 2.0',
+        type: 'meal_entry',
+        exportedAt: new Date().toISOString(),
+        title: r.title,
+        name: r.title,
+        category: r.category,
+        suggestedMealType: categoryToMealType[r.category] || 'Pranzo',
+        servingsConsumed: 1,
+        totalRecipeServings: activeServings,
+        calories: Math.round(Number(macros.calories) || 0),
+        kcal: Math.round(Number(macros.calories) || 0),
+        protein: Math.round((Number(macros.protein) || 0) * 10) / 10,
+        proteins: Math.round((Number(macros.protein) || 0) * 10) / 10,
+        carbs: Math.round((Number(macros.carbs) || 0) * 10) / 10,
+        fat: Math.round((Number(macros.fat) || 0) * 10) / 10,
+        fats: Math.round((Number(macros.fat) || 0) * 10) / 10,
+        fiber: Math.round((Number(macros.fiber) || 0) * 10) / 10,
+        portionWeightGrams: Math.round(Number(macros.portionWeightGrams) || 300),
+        ingredients: scaledIngredients,
+        steps: r.steps || [],
+        notes: r.notes || ''
+      };
+
+      const jsonStr = JSON.stringify(nutriPayload);
+      const readableSummary = [
+        `🍽️ Pasto da Ricettario 2.0: ${r.title}`,
+        `🔥 ${nutriPayload.calories} kcal | 💪 Proteine: ${nutriPayload.protein}g | 🌾 Carboidrati: ${nutriPayload.carbs}g | 🥑 Grassi: ${nutriPayload.fat}g (1 porzione su ${activeServings})`,
+        ``,
+        `NUTRIBALANCE_DATA:${jsonStr}`
+      ].join('\n');
+
+      copyTextFallback(jsonStr);
+
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            title: `NutriBalance: ${r.title}`,
+            text: readableSummary
+          });
+          showToast(`Inviato a NutriBalance (${nutriPayload.calories} kcal/porzione)!`, 'nutrition');
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      showToast(`Dati NutriBalance copiati (${nutriPayload.calories} kcal)! Incolla in NutriBalance`, 'content_copy');
     }
 
     // ========================================================================
