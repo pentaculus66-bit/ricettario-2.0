@@ -3741,8 +3741,131 @@ Regole culinarie:
     // ========================================================================
     // WEB SHARE TARGET HANDLER (RECEIVE PDF / PHOTOS FROM ANDROID SHARE MENU)
     // ========================================================================
+    window.importRecipeFromExternal = function (incoming) {
+      if (!incoming || typeof incoming !== 'object') return false;
+      const catCandidate = incoming.category || incoming.categoria || 'Primi';
+      const cleanCategory = CATEGORIES.some(c => c.id === catCandidate && c.id !== 'all') ? catCandidate : 'Primi';
+      const cleanDiff = DIFFICULTIES.includes(incoming.difficulty) ? incoming.difficulty : 'Basso';
+
+      const rawIng = incoming.ingredients || [];
+      const cleanIngredients = Array.isArray(rawIng)
+        ? rawIng.map(i => typeof i === 'string' ? i.trim() : `${i.grams || i.amount || ''} ${i.unit || ''} ${i.name || ''}`.replace(/\s+/g, ' ').trim()).filter(Boolean)
+        : (typeof rawIng === 'string' ? rawIng.split('\n').map(s => s.trim()).filter(Boolean) : []);
+
+      const rawSteps = incoming.steps || [];
+      const cleanSteps = Array.isArray(rawSteps)
+        ? rawSteps.map(s => typeof s === 'string' ? s.trim() : (s.text || s.descrizione || '').trim()).filter(Boolean)
+        : (typeof rawSteps === 'string' ? rawSteps.split('\n').map(s => s.trim()).filter(Boolean) : []);
+
+      const nut = incoming.nutrition || incoming;
+      const kcal = Number(nut.kcal || nut.calories || 0);
+      const prot = Number(nut.protein || 0);
+      const carb = Number(nut.carbs || 0);
+      const fat = Number(nut.fat || 0);
+      const fiber = Number(nut.fiber || 0);
+      const grams = Number(nut.grams || 0);
+
+      const macroLine = kcal > 0
+        ? `Valori NutriBalance (${grams ? grams + 'g - ' : ''}per porzione): ${Math.round(kcal)} kcal • P: ${prot}g • C: ${carb}g • G: ${fat}g • Fibre: ${fiber}g`
+        : '';
+      const cleanNotes = [incoming.notes, macroLine].filter(Boolean).join('\n');
+
+      const prepMinutes = parseInt(String(incoming.totalTime || incoming.prepTime || '30').replace(/\D+/g, ''), 10) || 30;
+
+      addState = {
+        mode: 'manual',
+        step: 2,
+        editId: null,
+        title: String(incoming.title || incoming.name || 'Ricetta da NutriBalance').trim(),
+        description: String(incoming.description || 'Importata da NutriBalance (Cipollina)').trim(),
+        category: cleanCategory,
+        totalTime: prepMinutes,
+        servings: Math.max(1, Number(incoming.servings || incoming.portions || 1)),
+        difficulty: cleanDiff,
+        occasions: ['In famiglia'],
+        origin: 'personale',
+        inheritedFrom: '',
+        notes: cleanNotes,
+        image: '',
+        ingredients: cleanIngredients.length ? cleanIngredients : [''],
+        steps: cleanSteps.length ? cleanSteps : [''],
+        pdfStatus: '',
+        pdfSourceLabel: 'Ricetta importata da NutriBalance (Cipollina) — verifica ingredienti, procedura e salva',
+        rawPdfPreview: '',
+        importedPhotos: []
+      };
+
+      const titleEl = document.getElementById('add-modal-title');
+      if (titleEl) titleEl.textContent = 'Revisione Ricetta da NutriBalance';
+      const switcherEl = document.getElementById('add-mode-switcher');
+      if (switcherEl) switcherEl.classList.remove('hidden');
+      renderAddModal();
+      const modalEl = document.getElementById('modal-add');
+      if (modalEl) modalEl.classList.remove('hidden');
+      showToast(`Ricetta "${addState.title}" pronta per la revisione!`, 'nutrition');
+      return true;
+    };
+
+    function checkNutriBalanceBase64Import() {
+      try {
+        const hash = window.location.hash || '';
+        const search = window.location.search || '';
+        const hashMatch = hash.match(/(?:import_recipe|ricettario_recipe|add_recipe)=([^&]+)/);
+        const searchParams = new URLSearchParams(search);
+        const encoded = (hashMatch && hashMatch[1]) ||
+                        searchParams.get('import_recipe') ||
+                        searchParams.get('ricettario_recipe') ||
+                        searchParams.get('add_recipe');
+
+        if (!encoded) return false;
+
+        // Decodifica Base64 UTF-8 (supporta sia standard che URL-safe)
+        let b64 = decodeURIComponent(encoded).replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        const jsonStr = decodeURIComponent(escape(atob(b64)));
+        const incoming = JSON.parse(jsonStr);
+
+        window.history.replaceState(null, '', window.location.pathname);
+
+        const newRecipe = {
+          id: 'nb_' + Date.now(),
+          title: incoming.title || incoming.name || 'Ricetta da NutriBalance',
+          description: incoming.description || 'Importata da NutriBalance (Cipollina)',
+          category: incoming.category || 'Primi',
+          servings: Number(incoming.servings || incoming.portions || 1),
+          prepTime: incoming.prepTime || '20 min',
+          ingredients: Array.isArray(incoming.ingredients)
+            ? incoming.ingredients
+            : (typeof incoming.ingredients === 'string' ? incoming.ingredients.split('\n').filter(Boolean) : []),
+          steps: Array.isArray(incoming.steps)
+            ? incoming.steps
+            : (typeof incoming.steps === 'string' ? incoming.steps.split('\n').filter(Boolean) : []),
+          notes: incoming.notes || 'Importata da NutriBalance (Cipollina)',
+          nutrition: {
+            grams: Number(incoming.grams) || 0,
+            kcal: Number(incoming.kcal || incoming.calories) || 0,
+            protein: Number(incoming.protein) || 0,
+            carbs: Number(incoming.carbs) || 0,
+            sugars: Number(incoming.sugars) || 0,
+            fat: Number(incoming.fat) || 0,
+            satFat: Number(incoming.satFat) || 0,
+            fiber: Number(incoming.fiber) || 0
+          },
+          createdAt: new Date().toISOString()
+        };
+
+        return window.importRecipeFromExternal(newRecipe);
+      } catch (err) {
+        console.error('Errore importazione da NutriBalance:', err);
+        return false;
+      }
+    }
+
     async function handleIncomingWebShareTarget() {
       try {
+        // 0. Check exact NutriBalance Base64 hash/query format (#import_recipe=... / ?import_recipe=...)
+        if (checkNutriBalanceBase64Import()) return;
+
         const params = new URLSearchParams(window.location.search);
 
         // 1. Check ALL query parameters (including Cipollina / NutriBalance params, url, text, title, etc.)
