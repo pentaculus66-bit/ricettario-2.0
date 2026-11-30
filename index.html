@@ -3745,10 +3745,8 @@ Regole culinarie:
       try {
         const params = new URLSearchParams(window.location.search);
 
-        // 1. Direct import from NutriBalance URL payload (any common query parameter name)
-        const nbParamKeys = ['nutribalance_import', 'import_recipe', 'recipe', 'meal', 'data', 'payload', 'text', 'title'];
-        for (const k of nbParamKeys) {
-          const val = params.get(k);
+        // 1. Check ALL query parameters (including url, text, title, nutribalance_import, recipe, etc.)
+        for (const [k, val] of params.entries()) {
           if (val && tryImportFromNutriBalancePayload(val)) {
             const cleanUrl = window.location.origin + window.location.pathname;
             window.history.replaceState({}, document.title, cleanUrl);
@@ -3756,11 +3754,10 @@ Regole culinarie:
           }
         }
 
-        // Also check URL hash (#nutribalance_import=... or #recipe=...)
+        // 2. Also check URL hash (#nutribalance_import=... or #recipe=...)
         if (window.location.hash && window.location.hash.length > 2) {
           const hashParams = new URLSearchParams(window.location.hash.slice(1));
-          for (const k of nbParamKeys) {
-            const val = hashParams.get(k);
+          for (const [k, val] of hashParams.entries()) {
             if (val && tryImportFromNutriBalancePayload(val)) {
               const cleanUrl = window.location.origin + window.location.pathname;
               window.history.replaceState({}, document.title, cleanUrl);
@@ -3810,9 +3807,13 @@ Regole culinarie:
           }
         }
 
+        // Check if NutriBalance passed its data inside meta.url, meta.text or meta.title
+        for (const field of [meta.url, meta.text, meta.title]) {
+          if (field && tryImportFromNutriBalancePayload(field)) return;
+        }
+
         const sharedText = [meta.title, meta.text, meta.url].filter(Boolean).join('\n').trim();
         if (sharedText) {
-          if (tryImportFromNutriBalancePayload(sharedText)) return;
           openAddModal('pdf');
           const ta = document.getElementById('pasted-recipe-text');
           if (ta) ta.value = sharedText;
@@ -3829,12 +3830,30 @@ Regole culinarie:
         let candidate = String(rawInput || '').trim();
         if (!candidate) return false;
 
-        // Decode URI component if encoded
-        if (/^%7B|^\s*%22/i.test(candidate)) {
-          try { candidate = decodeURIComponent(candidate); } catch (e) {}
+        // Decode URI component up to twice if double-encoded by Android Share / URL
+        for (let i = 0; i < 2; i++) {
+          if (/%7B|%22|%3A/i.test(candidate)) {
+            try { candidate = decodeURIComponent(candidate); } catch (e) {}
+          }
         }
 
-        // Extract JSON block if wrapped inside a descriptive share message or URL
+        // If NutriBalance passed a full URL (e.g. inside share "url" field), inspect all its query/hash params
+        if (/^https?:\/\//i.test(candidate)) {
+          try {
+            const u = new URL(candidate);
+            for (const [, v] of u.searchParams.entries()) {
+              if (v && v !== candidate && tryImportFromNutriBalancePayload(v)) return true;
+            }
+            if (u.hash && u.hash.length > 2) {
+              const hp = new URLSearchParams(u.hash.slice(1));
+              for (const [, v] of hp.entries()) {
+                if (v && v !== candidate && tryImportFromNutriBalancePayload(v)) return true;
+              }
+            }
+          } catch (e) {}
+        }
+
+        // Extract JSON block if wrapped inside a descriptive share message
         const firstBrace = candidate.indexOf('{');
         const lastBrace = candidate.lastIndexOf('}');
         let data = null;
@@ -3845,55 +3864,47 @@ Regole culinarie:
           } catch (e) {}
         }
 
-        // Fallback: if NutriBalance shared a URL containing query params
-        if (!data && /^https?:\/\//i.test(candidate)) {
-          try {
-            const u = new URL(candidate);
-            const inner = u.searchParams.get('nutribalance_import') || u.searchParams.get('recipe') || u.searchParams.get('data');
-            if (inner) return tryImportFromNutriBalancePayload(inner);
-          } catch (e) {}
-        }
-
         if (!data || typeof data !== 'object') return false;
 
-        const titleVal = data.title || data.name || data.titolo || data.nome || data.mealName || data.piatto;
-        const rawIngredients = data.ingredients || data.ingredienti || data.items || data.alimenti || [];
-        const rawSteps = data.steps || data.procedimento || data.preparazione || data.instructions || [];
+        // Unwrap nested recipe object if NutriBalance wrapped it in { recipe: {...} } or { data: {...} }
+        if (data.recipe && typeof data.recipe === 'object') data = { ...data, ...data.recipe };
+        if (data.meal && typeof data.meal === 'object') data = { ...data, ...data.meal };
+
+        const titleVal = data.title || data.name || data.titolo || data.nome || data.mealName || data.piatto || data.ricetta;
+        const rawIngredients = data.ingredients || data.ingredienti || data.items || data.alimenti || data.foods || [];
+        const rawSteps = data.steps || data.procedimento || data.preparazione || data.instructions || data.passaggi || [];
 
         const looksLikeRecipe =
-          /nutribalance/i.test(String(data.source || data.app || '')) ||
-          Boolean(titleVal && (Array.isArray(rawIngredients) || Array.isArray(rawSteps) || data.calories || data.kcal));
+          /nutribalance/i.test(String(data.source || data.app || candidate)) ||
+          Boolean(titleVal && (Array.isArray(rawIngredients) || Array.isArray(rawSteps) || data.calories || data.kcal || data.calorie));
 
         if (!looksLikeRecipe) return false;
 
-        openAddModal('manual');
-        addState.title = String(titleVal || 'Ricetta da NutriBalance').trim();
-        addState.description = String(data.description || data.descrizione || '').trim();
+        const cleanTitle = String(titleVal || 'Ricetta da NutriBalance').trim();
         const catCandidate = data.category || data.categoria || 'Primi';
-        addState.category = CATEGORIES.some(c => c.id === catCandidate && c.id !== 'all') ? catCandidate : 'Primi';
-        addState.totalTime = Number(data.totalTime || data.prepTime || data.tempo) || 30;
-        addState.servings = Number(data.servings || data.porzioni) || 1;
-        addState.difficulty = DIFFICULTIES.includes(data.difficulty || data.difficolta) ? (data.difficulty || data.difficolta) : 'Basso';
-        addState.origin = 'personale';
+        const cleanCategory = CATEGORIES.some(c => c.id === catCandidate && c.id !== 'all') ? catCandidate : 'Primi';
+        const cleanDiff = DIFFICULTIES.includes(data.difficulty || data.difficolta) ? (data.difficulty || data.difficolta) : 'Basso';
 
+        let cleanIngredients = [];
         if (Array.isArray(rawIngredients) && rawIngredients.length > 0) {
-          addState.ingredients = rawIngredients.map(i => {
+          cleanIngredients = rawIngredients.map(i => {
             if (typeof i === 'string') return i;
-            const qty = i.grams || i.amount || i.quantita || i.peso || '';
+            const qty = i.grams || i.amount || i.quantita || i.peso || i.qty || '';
             const unit = i.unit || i.unita || (qty ? 'g' : '');
-            const label = i.name || i.nome || i.food || '';
+            const label = i.name || i.nome || i.food || i.alimento || '';
             return `${qty} ${unit} ${label}`.replace(/\s+/g, ' ').trim();
           }).filter(Boolean);
-        } else {
-          addState.ingredients = [''];
         }
+        if (cleanIngredients.length === 0) cleanIngredients = ['Ingredienti da NutriBalance'];
 
+        let cleanSteps = [];
         if (Array.isArray(rawSteps) && rawSteps.length > 0) {
-          addState.steps = rawSteps.map(s => typeof s === 'string' ? s : (s.text || s.descrizione || '')).filter(Boolean);
+          cleanSteps = rawSteps.map(s => typeof s === 'string' ? s : (s.text || s.descrizione || '')).filter(Boolean);
         } else if (typeof rawSteps === 'string' && rawSteps.trim()) {
-          addState.steps = rawSteps.split(/\n+/).map(s => s.trim()).filter(Boolean);
-        } else {
-          addState.steps = ['Preparare e assemblare gli ingredienti come indicato da NutriBalance.'];
+          cleanSteps = rawSteps.split(/\n+/).map(s => s.trim()).filter(Boolean);
+        }
+        if (cleanSteps.length === 0) {
+          cleanSteps = ['Preparare e assemblare gli ingredienti come indicato da NutriBalance.'];
         }
 
         const kcal = data.calories || data.kcal || data.calorie;
@@ -3904,10 +3915,32 @@ Regole culinarie:
         const macroNote = kcal
           ? `Valori NutriBalance per porzione: ${Math.round(kcal)} kcal (P: ${Math.round(prot)}g, C: ${Math.round(carb)}g, G: ${Math.round(fats)}g)`
           : '';
-        addState.notes = [data.notes || data.note, macroNote].filter(Boolean).join('\n');
-        addState.step = 1;
-        renderAddModal();
-        showToast('Ricetta ricevuta da NutriBalance! Verifica e salva.', 'nutrition');
+        const cleanNotes = [data.notes || data.note, macroNote].filter(Boolean).join('\n');
+
+        // Automatically save directly into the archive so the user doesn't have to re-type anything
+        const newRecipe = {
+          id: `nb-${Date.now()}`,
+          title: cleanTitle,
+          description: String(data.description || data.descrizione || 'Importata automaticamente da NutriBalance').trim(),
+          category: cleanCategory,
+          totalTime: Number(data.totalTime || data.prepTime || data.tempo) || 30,
+          servings: Number(data.servings || data.porzioni) || 1,
+          difficulty: cleanDiff,
+          occasions: ['In famiglia'],
+          origin: 'personale',
+          inheritedFrom: '',
+          notes: cleanNotes,
+          image: '',
+          ingredients: cleanIngredients,
+          steps: cleanSteps
+        };
+
+        recipes.unshift(newRecipe);
+        saveRecipes();
+        renderHomeFeatured();
+        applyFilters();
+        openRecipeDetail(newRecipe.id);
+        showToast(`"${cleanTitle}" aggiunta automaticamente da NutriBalance!`, 'nutrition');
         return true;
       } catch (e) {
         return false;
@@ -4046,31 +4079,24 @@ Rispondi SOLO con un oggetto JSON valido con questa struttura esatta:
         'Lievitati': 'Colazione'
       };
 
-      const nutriPayload = {
+      const compactNutriPayload = {
         source: 'Ricettario 2.0',
         type: 'meal_entry',
-        exportedAt: new Date().toISOString(),
         title: r.title,
         name: r.title,
         category: r.category,
-        suggestedMealType: categoryToMealType[r.category] || 'Pranzo',
-        servingsConsumed: 1,
-        totalRecipeServings: activeServings,
+        mealType: categoryToMealType[r.category] || 'Pranzo',
+        servings: 1,
         calories: Math.round(Number(macros.calories) || 0),
         kcal: Math.round(Number(macros.calories) || 0),
         protein: Math.round((Number(macros.protein) || 0) * 10) / 10,
-        proteins: Math.round((Number(macros.protein) || 0) * 10) / 10,
         carbs: Math.round((Number(macros.carbs) || 0) * 10) / 10,
         fat: Math.round((Number(macros.fat) || 0) * 10) / 10,
-        fats: Math.round((Number(macros.fat) || 0) * 10) / 10,
         fiber: Math.round((Number(macros.fiber) || 0) * 10) / 10,
-        portionWeightGrams: Math.round(Number(macros.portionWeightGrams) || 300),
-        ingredients: scaledIngredients,
-        steps: r.steps || [],
-        notes: r.notes || ''
+        grams: Math.round(Number(macros.portionWeightGrams) || 300)
       };
 
-      const jsonStr = JSON.stringify(nutriPayload);
+      const jsonStr = JSON.stringify(compactNutriPayload);
       copyTextFallback(jsonStr);
 
       // Check if user configured direct NutriBalance URL (or infer sibling GitHub Pages URL)
@@ -4083,9 +4109,16 @@ Rispondi SOLO con un oggetto JSON valido con questa struttura esatta:
         try {
           const dest = new URL(targetNbUrl, window.location.origin);
           dest.searchParams.set('ricettario_meal', jsonStr);
-          dest.searchParams.set('import_meal', jsonStr);
-          showToast(`Apertura automatica di NutriBalance (${nutriPayload.calories} kcal)...`, 'nutrition');
-          window.open(dest.toString(), '_blank', 'noopener');
+          dest.searchParams.set('add_meal', jsonStr);
+          dest.searchParams.set('meal', jsonStr);
+          dest.searchParams.set('name', compactNutriPayload.name);
+          dest.searchParams.set('kcal', String(compactNutriPayload.calories));
+          dest.searchParams.set('protein', String(compactNutriPayload.protein));
+          dest.searchParams.set('carbs', String(compactNutriPayload.carbs));
+          dest.searchParams.set('fat', String(compactNutriPayload.fat));
+          dest.searchParams.set('mealType', compactNutriPayload.mealType);
+          showToast(`Apertura NutriBalance (${compactNutriPayload.calories} kcal)...`, 'nutrition');
+          window.location.href = dest.toString();
           return;
         } catch (e) {}
       }
