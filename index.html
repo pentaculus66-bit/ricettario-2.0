@@ -175,6 +175,21 @@
       --md-sys-color-outline-variant: #CCC4CF;
     }
 
+    html.dark-mode-override {
+      --md-sys-color-background: #141218;
+      --md-sys-color-on-background: #EAE4EC;
+      --md-sys-color-surface: #141218;
+      --md-sys-color-on-surface: #EAE4EC;
+      --md-sys-color-on-surface-variant: #C9C2CE;
+      --md-sys-color-surface-container-lowest: #1A1820;
+      --md-sys-color-surface-container-low: #211E28;
+      --md-sys-color-surface-container: #282430;
+      --md-sys-color-surface-container-high: #322E3B;
+      --md-sys-color-surface-container-highest: #3D3847;
+      --md-sys-color-outline: #948D9C;
+      --md-sys-color-outline-variant: #46414F;
+    }
+
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
@@ -361,6 +376,27 @@
           <div id="theme-popover"
                class="hidden absolute right-0 mt-2 w-64 p-3 rounded-3xl shadow-xl border z-50 animate-modal"
                style="background-color: var(--md-sys-color-surface-container-lowest); border-color: var(--md-sys-color-outline-variant);">
+            <p class="text-[11px] font-bold uppercase tracking-wider px-2 pb-1.5"
+               style="color: var(--md-sys-color-on-surface-variant);">Modalità Luminosità</p>
+            <div class="grid grid-cols-3 gap-1 p-1 rounded-2xl mb-2.5 border"
+                 style="background-color: var(--md-sys-color-surface-container); border-color: var(--md-sys-color-outline-variant);">
+              <button type="button" onclick="setAppearanceMode('light')" data-appearance-opt="light"
+                      class="appearance-opt py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all">
+                <span class="material-symbols-rounded text-[15px]">light_mode</span>
+                <span>Chiaro</span>
+              </button>
+              <button type="button" onclick="setAppearanceMode('dark')" data-appearance-opt="dark"
+                      class="appearance-opt py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all">
+                <span class="material-symbols-rounded text-[15px]">dark_mode</span>
+                <span>Scuro</span>
+              </button>
+              <button type="button" onclick="setAppearanceMode('auto')" data-appearance-opt="auto"
+                      class="appearance-opt py-1.5 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all">
+                <span class="material-symbols-rounded text-[15px]">brightness_auto</span>
+                <span>Auto</span>
+              </button>
+            </div>
+
             <p class="text-[11px] font-bold uppercase tracking-wider px-2 pb-2"
                style="color: var(--md-sys-color-on-surface-variant);">Temi Material You</p>
             <div class="space-y-1">
@@ -1003,6 +1039,7 @@
     // ========================================================================
     const STORAGE_KEY = 'ricettario_2_0_recipes_v1';
     const THEME_KEY = 'ricettario_2_0_theme_v1';
+    const APPEARANCE_KEY = 'ricettario_2_0_appearance_v1';
     const CUSTOM_SKIN_KEY = 'ricettario_2_0_custom_skin_v1';
     const GEMINI_API_KEY_STORAGE = 'ricettario_2_0_gemini_api_key_v1';
     const GROQ_API_KEY_STORAGE = 'ricettario_2_0_groq_api_key_v1';
@@ -1537,6 +1574,81 @@
     // ========================================================================
     // MATERIAL YOU THEMES & CUSTOM JSON SKIN ENGINE
     // ========================================================================
+    const DARK_SURFACE_VARS = {
+      '--md-sys-color-background': '#141218',
+      '--md-sys-color-on-background': '#EAE4EC',
+      '--md-sys-color-surface': '#141218',
+      '--md-sys-color-on-surface': '#EAE4EC',
+      '--md-sys-color-on-surface-variant': '#C9C2CE',
+      '--md-sys-color-surface-container-lowest': '#1A1820',
+      '--md-sys-color-surface-container-low': '#211E28',
+      '--md-sys-color-surface-container': '#282430',
+      '--md-sys-color-surface-container-high': '#322E3B',
+      '--md-sys-color-surface-container-highest': '#3D3847',
+      '--md-sys-color-outline': '#948D9C',
+      '--md-sys-color-outline-variant': '#46414F'
+    };
+
+    function getAppearanceMode() {
+      return localStorage.getItem(APPEARANCE_KEY) || 'auto';
+    }
+
+    function shouldUseDarkAppearance(mode = getAppearanceMode()) {
+      if (mode === 'dark') return true;
+      if (mode === 'light') return false;
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return true;
+      }
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+        return false;
+      }
+      const hour = new Date().getHours();
+      return hour >= 19 || hour < 7;
+    }
+
+    function setAppearanceMode(mode) {
+      localStorage.setItem(APPEARANCE_KEY, mode);
+      applyAppearanceMode();
+    }
+
+    function applyAppearanceMode() {
+      const mode = getAppearanceMode();
+      const root = document.documentElement;
+      const currentTheme = root.getAttribute('data-theme') || 'terracotta';
+      const hasCustomSkin = Boolean(localStorage.getItem(CUSTOM_SKIN_KEY));
+      const wantDark = shouldUseDarkAppearance(mode);
+
+      document.querySelectorAll('.appearance-opt').forEach(btn => {
+        const isActive = btn.dataset.appearanceOpt === mode;
+        btn.style.backgroundColor = isActive ? 'var(--md-sys-color-primary)' : 'transparent';
+        btn.style.color = isActive ? 'var(--md-sys-color-on-primary)' : 'var(--md-sys-color-on-surface-variant)';
+      });
+
+      if (hasCustomSkin) {
+        try {
+          const skin = JSON.parse(localStorage.getItem(CUSTOM_SKIN_KEY));
+          if (wantDark) {
+            root.classList.add('dark-mode-override');
+            Object.entries(DARK_SURFACE_VARS).forEach(([k, v]) => root.style.setProperty(k, v));
+          } else {
+            root.classList.remove('dark-mode-override');
+            Object.keys(DARK_SURFACE_VARS).forEach(k => root.style.removeProperty(k));
+            Object.entries(skin.colors || {}).forEach(([k, v]) => {
+              if (k.startsWith('--')) root.style.setProperty(k, v);
+            });
+          }
+        } catch (e) {}
+      } else {
+        if (wantDark && currentTheme !== 'mirtillo') {
+          root.classList.add('dark-mode-override');
+        } else {
+          root.classList.remove('dark-mode-override');
+        }
+      }
+
+      syncSystemWindowColor();
+    }
+
     function syncSystemWindowColor() {
       try {
         const computed = getComputedStyle(document.documentElement);
@@ -1563,7 +1675,7 @@
           document.head.appendChild(newMeta);
         }
 
-        const isDark = document.documentElement.getAttribute('data-theme') === 'mirtillo' || isColorDark(surfaceColor);
+        const isDark = document.documentElement.getAttribute('data-theme') === 'mirtillo' || document.documentElement.classList.contains('dark-mode-override') || isColorDark(surfaceColor);
         const appleStatusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
         if (appleStatusMeta) {
           appleStatusMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
@@ -1587,15 +1699,25 @@
       document.documentElement.setAttribute('data-theme', savedTheme);
       updateThemeCheckmarks(savedTheme);
 
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onSystemChange = () => {
+          if (getAppearanceMode() === 'auto') applyAppearanceMode();
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onSystemChange);
+        else if (mq.addListener) mq.addListener(onSystemChange);
+      }
+
       try {
         const savedSkinRaw = localStorage.getItem(CUSTOM_SKIN_KEY);
         if (savedSkinRaw) {
           const skin = JSON.parse(savedSkinRaw);
           applySkinObject(skin, false);
+          applyAppearanceMode();
           return;
         }
       } catch (e) {}
-      syncSystemWindowColor();
+      applyAppearanceMode();
     }
 
     function setTheme(themeName) {
@@ -1603,7 +1725,7 @@
       document.documentElement.setAttribute('data-theme', themeName);
       localStorage.setItem(THEME_KEY, themeName);
       updateThemeCheckmarks(themeName);
-      syncSystemWindowColor();
+      applyAppearanceMode();
       toggleThemePopover();
     }
 
@@ -1702,7 +1824,11 @@
       const menuLabel = document.getElementById('custom-skin-menu-label');
       if (menuLabel) menuLabel.textContent = `Skin: ${skin.name || 'Attiva'}`;
       updateThemeCheckmarks('');
-      syncSystemWindowColor();
+      if (persist) {
+        applyAppearanceMode();
+      } else {
+        syncSystemWindowColor();
+      }
     }
 
     function removeCustomSkin(notify = true) {
@@ -1723,7 +1849,7 @@
       const banner = document.getElementById('active-skin-banner');
       if (banner) banner.classList.add('hidden');
       updateThemeCheckmarks(localStorage.getItem(THEME_KEY) || 'terracotta');
-      syncSystemWindowColor();
+      applyAppearanceMode();
       if (notify) showToast('Tema standard ripristinato', 'palette');
     }
 
