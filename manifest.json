@@ -1,39 +1,31 @@
 {
-  "name": "Ricettario 2.0 — Archivio di Famiglia",
-  "short_name": "Ricettario 2.0",
-  "description": "Il ricettario di famiglia con wizard, importazione PDF e foto con IA e backup.",
+  "name": "Regalo Perfetto",
+  "short_name": "Regalo Perfetto",
+  "description": "Gestione desideri, passioni, regali imminenti, wish list, storico e consulente IA per Giulia ed Emily.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#F7FBF1",
-  "theme_color": "#F7FBF1",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#9C4146",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "192x192 512x512 any",
-      "type": "image/svg+xml",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
-  ],
-  "share_target": {
-    "action": "./index.html?share-target=1",
-    "method": "POST",
-    "enctype": "multipart/form-data",
-    "params": {
-      "title": "title",
-      "text": "text",
-      "url": "url",
-      "files": [
-        {
-          "name": "shared_files",
-          "accept": [
-            "application/pdf",
-            ".pdf",
-            "image/*"
-          ]
-        }
-      ]
-    }
-  }
+  ]
 }
